@@ -22,7 +22,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
-    confusion_matrix, roc_curve, roc_auc_score
+    confusion_matrix, roc_curve, roc_auc_score, classification_report
 )
 
 # ==========================================================
@@ -35,81 +35,119 @@ st.set_page_config(
     layout="wide"
 )
 
+# ==========================================================
+# DARK DASHBOARD STYLE (matches the Birth Patterns look)
+# ==========================================================
+ACCENT = "#ff4b4b"
+METRIC_COLORS = ["#22d3ee", "#3b82f6", "#fb923c", "#f87171"]
+
+st.markdown(
+    """
+    <style>
+    /* Page background: deep navy gradient */
+    .stApp {
+        background:
+            radial-gradient(1200px 600px at 70% -10%, rgba(37, 99, 235, 0.18), transparent 60%),
+            linear-gradient(180deg, #05070f 0%, #0a1226 55%, #0c1a38 100%);
+        color: #f1f5f9;
+    }
+    header[data-testid="stHeader"] { background: transparent; }
+    .block-container { padding-top: 2rem; padding-bottom: 3rem; }
+
+    /* Sidebar */
+    section[data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0f1c3a 0%, #0a1224 100%);
+        border-right: 1px solid rgba(148, 163, 184, 0.15);
+    }
+    section[data-testid="stSidebar"] h2,
+    section[data-testid="stSidebar"] h3 {
+        font-weight: 800;
+        letter-spacing: 0.2px;
+    }
+
+    /* Top tabs with red accent */
+    div[data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid rgba(148,163,184,0.15); }
+    button[data-baseweb="tab"] { background: transparent; padding-left: 0; padding-right: 0; }
+    button[data-baseweb="tab"] p { font-size: 1.02rem; color: #cbd5e1; }
+    button[data-baseweb="tab"][aria-selected="true"] p { color: #ff4b4b; font-weight: 600; }
+    div[data-baseweb="tab-highlight"] { background-color: #ff4b4b; }
+
+    /* Titles */
+    .dash-title {
+        margin: 0; padding: 0;
+        font-size: 2.3rem; font-weight: 800; color: #ffffff;
+        letter-spacing: -0.5px;
+    }
+    .dash-subtitle { color: #94a3b8; margin: 0.2rem 0 1rem 0; font-size: 0.98rem; }
+    .section-title { font-weight: 700; font-size: 1.05rem; margin: 1.2rem 0 0.4rem 0; color: #ffffff; }
+    .note-text { color: #94a3b8; font-size: 0.88rem; margin-bottom: 0.8rem; }
+
+    /* Big metric numbers */
+    .metric-card { padding: 0.2rem 0 0.6rem 0; }
+    .metric-label { color: #cbd5e1; font-size: 0.92rem; }
+    .metric-value { color: #ffffff; font-size: 2.6rem; font-weight: 700; line-height: 1.15; }
+
+    /* Confusion matrix table */
+    table.cm-table { width: 100%; border-collapse: collapse; margin-top: 0.3rem; }
+    table.cm-table th, table.cm-table td {
+        text-align: center; padding: 0.95rem 0.5rem;
+        border-bottom: 1px solid rgba(148,163,184,0.25);
+        color: #f8fafc; font-size: 1rem;
+    }
+    table.cm-table th { color: #e2e8f0; font-weight: 700; }
+    table.cm-table td.row-head { font-weight: 700; }
+
+    hr { border-color: rgba(148,163,184,0.15) !important; }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
 
 # ==========================================================
 # APP LOGO AND TITLE
 # ==========================================================
-
-APP_FOLDER = Path(__file__).parent
-
-# OPTION 1: Insert your logo filename here.
-# Put the image in the same folder as app.py.
+# OPTION 1: Put the image in the same folder as app.py.
 LOGO_PATH = APP_FOLDER / "my_logo.jpg"
 
 # OPTION 2: Paste your image's Base64 string here.
-# Leave empty if you are using logo.png.
 LOGO_BASE64 = ""
 
 
 def load_logo():
-    # Load image from the app folder
     if LOGO_PATH.exists():
         return LOGO_PATH
-
-    # Load image from Base64
     if LOGO_BASE64.strip():
         try:
             return BytesIO(base64.b64decode(LOGO_BASE64))
         except Exception:
             return None
-
     return None
 
 
 logo = load_logo()
 
-# Display logo and title on the same horizontal line
 if logo is not None:
-    logo_col, title_col = st.columns(
-        [1, 7],
-        vertical_alignment="center"
-    )
-
+    logo_col, title_col = st.columns([1, 9], vertical_alignment="center")
     with logo_col:
-        st.image(
-            logo,
-            width=100
-        )
-
+        st.image(logo, width=90)
 else:
     title_col = st.container()
 
 with title_col:
     st.markdown(
-        """
-        <h1 style="
-            margin: 0;
-            padding: 0;
-            font-size: 32px;
-            font-weight: 700;
-        ">
-            Auto MPG Analytics Dashboard
-        </h1>
-        """,
+        '<h1 class="dash-title">Auto MPG Descriptive &amp; Predictive Analytics</h1>'
+        '<p class="dash-subtitle">Interactive exploration and an educational '
+        'machine-learning model (positive = MPG at or above the threshold)</p>',
         unsafe_allow_html=True
     )
-
-    st.write(
-        "Descriptive and Predictive Analytics of Automobile Fuel Efficiency"
-    )
-
-st.divider()
 
 
 # ==========================================================
 # CONSTANTS FOR MODELS AND NOTEBOOK PARSING
 # ==========================================================
 METRIC_NAMES = ["Accuracy", "Precision", "Recall", "F1-Score"]
+MODEL_NAMES = ["Random Forest", "Decision Tree", "Logistic Regression", "Naive Bayes"]
 
 DEFAULT_PARAMS = {
     "RandomForestClassifier": dict(
@@ -145,6 +183,39 @@ METRIC_KEYS = {
 
 
 # ==========================================================
+# SMALL UI HELPERS
+# ==========================================================
+def style_fig(fig, height=None):
+    """Apply the dark dashboard look to a Plotly figure."""
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=10, r=10, t=50, b=10),
+        legend_title_text="",
+    )
+    if height:
+        fig.update_layout(height=height)
+    return fig
+
+
+def show_chart(fig, key, height=None):
+    st.plotly_chart(style_fig(fig, height), key=key)
+
+
+def section_title(text):
+    st.markdown(f'<div class="section-title">{text}</div>', unsafe_allow_html=True)
+
+
+def metric_card(label, value):
+    st.markdown(
+        f'<div class="metric-card"><div class="metric-label">{label}</div>'
+        f'<div class="metric-value">{value}</div></div>',
+        unsafe_allow_html=True
+    )
+
+
+# ==========================================================
 # NOTEBOOK HELPERS
 # ==========================================================
 def _join(value):
@@ -175,7 +246,6 @@ def parse_notebook(raw: bytes):
 
 
 def _clean_source(src):
-    # Remove Colab / IPython magics so the code can be parsed
     return "\n".join(
         line for line in src.splitlines()
         if not line.lstrip().startswith(("!", "%"))
@@ -183,10 +253,7 @@ def _clean_source(src):
 
 
 def extract_notebook_settings(cells):
-    """
-    Read the modelling settings that were used in the notebook
-    (test size, random states, model hyper-parameters, MPG threshold, scaling).
-    """
+    """Read test size, random states, model hyper-parameters, MPG threshold, scaling."""
     settings = {"models": {}}
     all_code = []
 
@@ -196,7 +263,6 @@ def extract_notebook_settings(cells):
         src = _clean_source(cell["source"])
         all_code.append(src)
 
-        # numeric MPG threshold, e.g. df["mpg"] >= 23
         m = re.search(
             r"""['"]mpg['"]\s*\]\s*>=?\s*([0-9]+(?:\.[0-9]+)?)""", src
         )
@@ -255,7 +321,6 @@ def extract_notebook_settings(cells):
 
 
 def notebook_text_blocks(cells):
-    """Collect all text/table outputs of the notebook as plain text."""
     blocks = []
     for cell in cells:
         if cell["type"] != "code":
@@ -282,16 +347,12 @@ def _to_fraction(value):
 
 
 def extract_notebook_metrics(cells):
-    """
-    Find Accuracy / Precision / Recall / F1 for the four models in the
-    notebook outputs. Returns a DataFrame (empty if nothing was found).
-    """
+    """Find Accuracy / Precision / Recall / F1 for the four models in notebook outputs."""
     rows = {}
 
     for block in notebook_text_blocks(cells):
         lines = block.splitlines()
 
-        # (a) results tables with a header line
         for i, line in enumerate(lines):
             low = line.lower()
             if all(k in low for k in ("accuracy", "precision", "recall", "f1")):
@@ -313,7 +374,6 @@ def extract_notebook_metrics(cells):
                                     for col, val in zip(columns, nums)
                                 })
 
-        # (b) printed lines such as "Random Forest Accuracy: 0.92"
         current = None
         for line in lines:
             for model, pattern in MODEL_PATTERNS.items():
@@ -341,13 +401,17 @@ def extract_notebook_metrics(cells):
     return result[["Model"] + METRIC_NAMES]
 
 
+_render_counter = {"n": 0}
+
+
 def render_mime_bundle(data):
     """Display one rich output (table, image, chart, text) of a notebook cell."""
     if "application/vnd.plotly.v1+json" in data:
         spec = data["application/vnd.plotly.v1+json"]
         if isinstance(spec, str):
             spec = json.loads(spec)
-        st.plotly_chart(go.Figure(spec), use_container_width=True)
+        _render_counter["n"] += 1
+        st.plotly_chart(go.Figure(spec), key=f"nb_plotly_{_render_counter['n']}")
     elif "image/png" in data or "image/jpeg" in data:
         key = "image/png" if "image/png" in data else "image/jpeg"
         st.image(base64.b64decode(_join(data[key]).replace("\n", "")))
@@ -372,137 +436,7 @@ def render_outputs(outputs):
 
 
 # ==========================================================
-# SIDEBAR: DATASET AND NOTEBOOK UPLOADS
-# ==========================================================
-st.sidebar.header("Dataset")
-
-uploaded_file = st.sidebar.file_uploader(
-    "Upload your Auto MPG CSV file",
-    type=["csv"]
-)
-
-st.sidebar.header("Google Colab Notebook")
-uploaded_notebook = st.sidebar.file_uploader(
-    "Upload your downloaded Colab notebook (.ipynb)",
-    type=["ipynb"]
-)
-
-nb_cells = None
-nb_settings = None
-nb_metrics = pd.DataFrame()
-
-if uploaded_notebook is not None:
-    try:
-        nb_cells = parse_notebook(uploaded_notebook.getvalue())
-        nb_settings = extract_notebook_settings(nb_cells)
-        nb_metrics = extract_notebook_metrics(nb_cells)
-    except Exception as e:
-        st.sidebar.error(f"Unable to read the notebook: {e}")
-        nb_cells = None
-        nb_settings = None
-
-sync_with_notebook = st.sidebar.checkbox(
-    "Use the notebook's settings in this app",
-    value=True,
-    disabled=nb_settings is None,
-    help=(
-        "Applies the test size, random states, model parameters and MPG "
-        "threshold found in the notebook so the app reproduces its results."
-    )
-)
-
-# The CSV is optional when the user only wants to view the uploaded notebook.
-possible_files = [
-    Path(__file__).parent / "auto-mpg-cleaned-origin(1).csv",
-    Path(__file__).parent / "auto-mpg-cleaned-origin.csv",
-    Path(__file__).parent / "auto-mpg.csv"
-]
-
-df = None
-try:
-    if uploaded_file is not None:
-        df = pd.read_csv(uploaded_file)
-    else:
-        default_file = next((p for p in possible_files if p.exists()), None)
-        if default_file is not None:
-            df = pd.read_csv(default_file)
-except Exception as e:
-    st.sidebar.error(f"Unable to load the dataset: {e}")
-    df = None
-
-
-if df is not None:
-    # ==========================================================
-    # CLEAN COLUMN NAMES
-    # ==========================================================
-    df.columns = (
-        df.columns.astype(str)
-        .str.strip()
-        .str.lower()
-        .str.replace(" ", "_", regex=False)
-        .str.replace("-", "_", regex=False)
-    )
-
-    column_mapping = {
-        "year": "model_year",
-        "modelyear": "model_year",
-        "carname": "car_name",
-        "name": "car_name",
-        "country": "origin",
-        "car_origin": "origin",
-        "origin_country": "origin"
-    }
-    df = df.rename(columns=column_mapping)
-
-    required_columns = [
-        "mpg", "cylinders", "displacement", "horsepower",
-        "weight", "acceleration", "model_year", "origin"
-    ]
-
-    missing_columns = [c for c in required_columns if c not in df.columns]
-    if missing_columns:
-        st.error("Missing required columns: " + ", ".join(missing_columns))
-        st.write("Detected columns:", df.columns.tolist())
-        st.stop()
-
-    # ==========================================================
-    # CLEAN DATA TYPES AND PRESERVE ORIGIN
-    # ==========================================================
-    numeric_columns = [
-        "mpg", "cylinders", "displacement", "horsepower",
-        "weight", "acceleration", "model_year"
-    ]
-
-    for col in numeric_columns:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    origin_text = df["origin"].astype("string").str.strip()
-    origin_numeric = pd.to_numeric(origin_text, errors="coerce")
-    valid_origin = origin_text.notna() & (origin_text != "")
-
-    # Convert standard Auto MPG codes only when every nonempty value is 1, 2 or 3.
-    # Otherwise keep the original text labels, such as USA, Canada or Mexico.
-    if (
-        valid_origin.sum() > 0
-        and origin_numeric[valid_origin].notna().all()
-        and origin_numeric[valid_origin].isin([1, 2, 3]).all()
-    ):
-        origin_map = {1: "United States", 2: "Europe", 3: "Japan"}
-        df["origin"] = origin_numeric.map(origin_map).astype("string")
-    else:
-        df["origin"] = origin_text
-
-    df = df.replace([np.inf, -np.inf], np.nan)
-    df = df.dropna(subset=required_columns).copy()
-    df["origin"] = df["origin"].astype(str).str.strip()
-    df = df[df["origin"] != ""].copy()
-
-    if len(df) < 20:
-        st.error("There are not enough valid records to train and test the models.")
-        st.stop()
-
-# ==========================================================
-# ACTIVE CONFIGURATION (APP DEFAULTS, OR NOTEBOOK SETTINGS)
+# CONFIG / MODEL HELPERS
 # ==========================================================
 def build_config(nb_settings, use_notebook):
     cfg = {
@@ -531,54 +465,10 @@ def build_config(nb_settings, use_notebook):
     return cfg
 
 
-cfg = build_config(nb_settings, sync_with_notebook)
-
-if df is not None:
-    # ==========================================================
-    # CREATE CLASSIFICATION TARGET
-    # ==========================================================
-    # MPG is a continuous number. To use classification algorithms,
-    # it is converted into High MPG and Low MPG categories.
-    if isinstance(cfg["threshold"], (int, float)):
-        mpg_threshold = float(cfg["threshold"])
-    else:
-        mpg_threshold = float(df["mpg"].median())
-
-    df["mpg_category"] = np.where(
-        df["mpg"] >= mpg_threshold,
-        "High MPG",
-        "Low MPG"
-    )
-
-    feature_columns = [
-        "cylinders", "displacement", "horsepower", "weight",
-        "acceleration", "model_year", "origin"
-    ]
-
-    X = pd.get_dummies(
-        df[feature_columns].copy(),
-        columns=["origin"],
-        dtype=int
-    )
-    y = df["mpg_category"].copy()
-
-
-else:
-    mpg_threshold = None
-    X = None
-    y = None
-
-# ==========================================================
-# FOUR CLASSIFICATION MODELS
-# ==========================================================
 def make_model(class_name, config):
     try:
         return MODEL_CLASSES[class_name](**config["params"][class_name])
     except Exception:
-        st.warning(
-            f"Notebook parameters for {class_name} could not be applied. "
-            "Using the app defaults for this model."
-        )
         return MODEL_CLASSES[class_name](**DEFAULT_PARAMS[class_name])
 
 
@@ -606,7 +496,8 @@ def high_mpg_probability(model, data):
     return probabilities[:, high_index]
 
 
-def run_models(config):
+@st.cache_data(show_spinner=False)
+def run_models(X, y, config):
     """Train and evaluate all four models with the given configuration."""
     X_train, X_test, y_train, y_test = train_test_split(
         X,
@@ -641,14 +532,9 @@ def run_models(config):
         predictions[name] = y_pred
         probabilities[name] = y_prob
 
-    return pd.DataFrame(results), predictions, probabilities, y_test
-
-
-def config_signature(config):
-    return json.dumps(
-        {"cfg": config, "rows": len(df), "threshold": mpg_threshold},
-        sort_keys=True,
-        default=str
+    return (
+        pd.DataFrame(results), predictions, probabilities,
+        y_test, len(X_train), len(X_test)
     )
 
 
@@ -663,35 +549,187 @@ def percent_table(table):
 
 
 # ==========================================================
-# SIDEBAR NAVIGATION
+# SIDEBAR: DATA
 # ==========================================================
-st.sidebar.divider()
-menu = st.sidebar.radio(
-    "Navigation",
-    [
-        "Dashboard",
-        "Dataset Preview",
-        "Data Visualization",
-        "Descriptive Analytics",
-        "MPG Prediction",
-        "Model Comparison",
-        "Colab Notebook",
-        "Notebook vs App"
-    ]
+st.sidebar.header("Data")
+
+uploaded_file = st.sidebar.file_uploader(
+    "Upload a compatible CSV",
+    type=["csv"]
 )
 
-# Notebook-only mode: the notebook viewer works without a separate CSV.
-# Dataset-dependent pages need the CSV because a notebook file is not a dataset.
-if df is None and menu != "Colab Notebook":
-    st.info(
-        "Notebook-only mode is active. Your Google Colab notebook is loaded, "
-        "so you can open the 'Colab Notebook' navigation to view its code, "
-        "charts, tables and saved outputs. Upload the Auto MPG CSV as well "
-        "to use Dashboard, Dataset Preview, Data Visualization, "
-        "Descriptive Analytics, MPG Prediction, Model Comparison, and "
-        "Notebook vs App."
+uploaded_notebook = st.sidebar.file_uploader(
+    "Upload your downloaded Colab notebook (.ipynb)",
+    type=["ipynb"]
+)
+
+nb_cells = None
+nb_settings = None
+nb_metrics = pd.DataFrame()
+
+if uploaded_notebook is not None:
+    try:
+        nb_cells = parse_notebook(uploaded_notebook.getvalue())
+        nb_settings = extract_notebook_settings(nb_cells)
+        nb_metrics = extract_notebook_metrics(nb_cells)
+    except Exception as e:
+        st.sidebar.error(f"Unable to read the notebook: {e}")
+        nb_cells = None
+        nb_settings = None
+
+possible_files = [
+    APP_FOLDER / "auto-mpg-cleaned-origin(1).csv",
+    APP_FOLDER / "auto-mpg-cleaned-origin.csv",
+    APP_FOLDER / "auto-mpg.csv"
+]
+
+df = None
+raw_rows = 0
+try:
+    if uploaded_file is not None:
+        df = pd.read_csv(uploaded_file)
+    else:
+        default_file = next((p for p in possible_files if p.exists()), None)
+        if default_file is not None:
+            df = pd.read_csv(default_file)
+            st.sidebar.caption("Using the included Auto MPG dataset")
+except Exception as e:
+    st.sidebar.error(f"Unable to load the dataset: {e}")
+    df = None
+
+# ==========================================================
+# CLEAN THE DATASET
+# ==========================================================
+data_ok = df is not None
+data_error = None
+
+if data_ok:
+    raw_rows = len(df)
+    df.columns = (
+        df.columns.astype(str)
+        .str.strip()
+        .str.lower()
+        .str.replace(" ", "_", regex=False)
+        .str.replace("-", "_", regex=False)
     )
-    st.stop()
+
+    column_mapping = {
+        "year": "model_year",
+        "modelyear": "model_year",
+        "carname": "car_name",
+        "name": "car_name",
+        "country": "origin",
+        "car_origin": "origin",
+        "origin_country": "origin"
+    }
+    df = df.rename(columns=column_mapping)
+
+    required_columns = [
+        "mpg", "cylinders", "displacement", "horsepower",
+        "weight", "acceleration", "model_year", "origin"
+    ]
+
+    missing_columns = [c for c in required_columns if c not in df.columns]
+    if missing_columns:
+        data_ok = False
+        data_error = (
+            "Missing required columns: " + ", ".join(missing_columns)
+            + ". Detected columns: " + ", ".join(df.columns.tolist())
+        )
+    else:
+        numeric_columns = [
+            "mpg", "cylinders", "displacement", "horsepower",
+            "weight", "acceleration", "model_year"
+        ]
+        for col in numeric_columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
+        origin_text = df["origin"].astype("string").str.strip()
+        origin_numeric = pd.to_numeric(origin_text, errors="coerce")
+        valid_origin = origin_text.notna() & (origin_text != "")
+
+        if (
+            valid_origin.sum() > 0
+            and origin_numeric[valid_origin].notna().all()
+            and origin_numeric[valid_origin].isin([1, 2, 3]).all()
+        ):
+            origin_map = {1: "United States", 2: "Europe", 3: "Japan"}
+            df["origin"] = origin_numeric.map(origin_map).astype("string")
+        else:
+            df["origin"] = origin_text
+
+        df = df.replace([np.inf, -np.inf], np.nan)
+        df = df.dropna(subset=required_columns).copy()
+        df["origin"] = df["origin"].astype(str).str.strip()
+        df = df[df["origin"] != ""].copy()
+
+        if len(df) < 20:
+            data_ok = False
+            data_error = "There are not enough valid records to train and test the models."
+
+# ==========================================================
+# SIDEBAR: FILTERS
+# ==========================================================
+st.sidebar.header("Filters")
+
+year_range = None
+sel_origins = []
+sel_cyl = []
+outcome = "All"
+
+if data_ok:
+    yr_min = int(df["model_year"].min())
+    yr_max = int(df["model_year"].max())
+    if yr_min < yr_max:
+        year_range = st.sidebar.slider(
+            "Model year", min_value=yr_min, max_value=yr_max,
+            value=(yr_min, yr_max)
+        )
+    else:
+        year_range = (yr_min, yr_max)
+
+    origin_options = sorted(df["origin"].unique().tolist())
+    sel_origins = st.sidebar.multiselect(
+        "Origin", origin_options, default=origin_options
+    )
+
+    cyl_options = sorted(int(c) for c in df["cylinders"].unique())
+    sel_cyl = st.sidebar.multiselect(
+        "Cylinders", cyl_options, default=cyl_options
+    )
+
+    outcome = st.sidebar.selectbox("Outcome", ["All", "High MPG", "Low MPG"])
+else:
+    st.sidebar.caption("Upload the Auto MPG CSV to enable the filters.")
+
+# ==========================================================
+# SIDEBAR: MODEL SETTINGS
+# ==========================================================
+st.sidebar.header("Model settings")
+
+sync_with_notebook = st.sidebar.checkbox(
+    "Use the notebook's settings",
+    value=True,
+    disabled=nb_settings is None,
+    help=(
+        "Applies the test size, random states, model parameters and MPG "
+        "threshold found in the notebook so the app reproduces its results."
+    )
+)
+
+cfg = build_config(nb_settings, sync_with_notebook)
+
+selected_model_name = st.sidebar.selectbox(
+    "Machine-learning model", MODEL_NAMES, index=2
+)
+
+default_pct = min(max(int(round(cfg["test_size"] * 100)), 5), 50)
+test_pct = st.sidebar.slider(
+    "Testing data (%)",
+    min_value=5, max_value=50, value=default_pct, step=1,
+    key=f"test_pct_{default_pct}"
+)
+run_cfg = {**cfg, "test_size": test_pct / 100}
 
 if nb_settings is not None and sync_with_notebook:
     st.sidebar.success("App is using the notebook's settings.")
@@ -699,624 +737,556 @@ elif nb_settings is not None:
     st.sidebar.info("Notebook loaded, but app defaults are in use.")
 
 # ==========================================================
-# DASHBOARD
+# CLASSIFICATION TARGET AND FEATURES
 # ==========================================================
-if menu == "Dashboard":
-    st.header("Dashboard Overview")
+mpg_threshold = None
+X = None
+y = None
+view = None
+
+feature_columns = [
+    "cylinders", "displacement", "horsepower", "weight",
+    "acceleration", "model_year", "origin"
+]
+
+if data_ok:
+    if isinstance(cfg["threshold"], (int, float)):
+        mpg_threshold = float(cfg["threshold"])
+    else:
+        mpg_threshold = float(df["mpg"].median())
+
+    df["mpg_category"] = np.where(
+        df["mpg"] >= mpg_threshold, "High MPG", "Low MPG"
+    )
+
+    X = pd.get_dummies(
+        df[feature_columns].copy(), columns=["origin"], dtype=int
+    )
+    y = df["mpg_category"].copy()
+
+    # Filtered view used by Overview and Explore
+    mask = (
+        df["model_year"].between(year_range[0], year_range[1])
+        & df["origin"].isin(sel_origins)
+        & df["cylinders"].isin(sel_cyl)
+    )
+    if outcome != "All":
+        mask &= df["mpg_category"] == outcome
+    view = df[mask].copy()
+
+# Run the four models once (cached)
+results_df = None
+predictions = None
+probabilities = None
+y_test = None
+n_train = n_test = 0
+run_error = None
+
+if data_ok:
+    try:
+        (results_df, predictions, probabilities,
+         y_test, n_train, n_test) = run_models(X, y, run_cfg)
+    except Exception as error:
+        run_error = str(error)
+
+
+# ==========================================================
+# TAB CONTENT FUNCTIONS
+# ==========================================================
+def tab_overview():
+    if view.empty:
+        st.warning("No cars match the current filters. Adjust them in the sidebar.")
+        return
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total Cars", f"{len(df):,}")
-    c2.metric("Average MPG", f"{df['mpg'].mean():.2f}")
-    c3.metric("Average Horsepower", f"{df['horsepower'].mean():.2f}")
-    c4.metric("Average Weight", f"{df['weight'].mean():,.2f}")
+    with c1:
+        metric_card("Total Cars", f"{len(view):,}")
+    with c2:
+        metric_card("Average MPG", f"{view['mpg'].mean():.2f}")
+    with c3:
+        metric_card("Average Horsepower", f"{view['horsepower'].mean():.2f}")
+    with c4:
+        metric_card("Average Weight", f"{view['weight'].mean():,.2f}")
 
-    st.divider()
-    st.subheader("Cars by Origin")
-    origin_counts = (
-        df["origin"].value_counts()
-        .rename_axis("Origin").reset_index(name="Number of Cars")
-    )
-    fig = px.pie(
-        origin_counts,
-        names="Origin",
-        values="Number of Cars",
-        hole=0.35,
-        title="Distribution of Cars by Origin"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.subheader("MPG Category Distribution")
-    category_counts = (
-        df["mpg_category"].value_counts()
-        .rename_axis("MPG Category").reset_index(name="Number of Cars")
-    )
-    fig = px.bar(
-        category_counts,
-        x="MPG Category",
-        y="Number of Cars",
-        color="MPG Category",
-        text="Number of Cars",
-        title="High MPG and Low MPG Cars"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-    st.caption(f"High MPG means {mpg_threshold:.2f} MPG or higher.")
-
-# ==========================================================
-# DATASET PREVIEW
-# ==========================================================
-elif menu == "Dataset Preview":
-    st.header("Dataset Preview")
-    st.write("The origin column is preserved from your dataset.")
-    st.dataframe(df, use_container_width=True, height=450)
-
-    st.subheader("Origin Information")
-    st.dataframe(
-        df["origin"].value_counts()
-        .rename_axis("Origin").reset_index(name="Number of Cars"),
-        use_container_width=True
-    )
-
-    st.subheader("Missing Values After Cleaning")
-    missing = df.isnull().sum().rename_axis("Column").reset_index(name="Missing Values")
-    st.dataframe(missing, use_container_width=True)
-
-# ==========================================================
-# DATA VISUALIZATION
-# ==========================================================
-elif menu == "Data Visualization":
-    st.header("Data Visualization")
-
-    st.subheader("MPG Distribution")
-    fig = px.histogram(
-        df, x="mpg", nbins=20,
-        title="Distribution of Miles Per Gallon"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.subheader("Horsepower vs MPG")
-    fig = px.scatter(
-        df, x="horsepower", y="mpg", color="origin",
-        hover_data=["car_name"] if "car_name" in df.columns else None,
-        title="Horsepower and Fuel Efficiency"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.subheader("Weight vs MPG")
-    fig = px.scatter(
-        df, x="weight", y="mpg", color="origin",
-        title="Vehicle Weight and Fuel Efficiency"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.subheader("Cars by Origin")
-    origin_counts = (
-        df["origin"].value_counts()
-        .rename_axis("Origin").reset_index(name="Number of Cars")
-    )
-    fig = px.bar(
-        origin_counts, x="Origin", y="Number of Cars",
-        color="Origin", text="Number of Cars",
-        title="Number of Cars per Origin"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-# ==========================================================
-# DESCRIPTIVE ANALYTICS
-# ==========================================================
-elif menu == "Descriptive Analytics":
-    st.header("Descriptive Analytics")
-
-    st.subheader("Statistical Summary")
-    st.dataframe(df[numeric_columns].describe(), use_container_width=True)
-
-    st.subheader("Average MPG by Origin")
-    average_mpg = df.groupby("origin", as_index=False)["mpg"].mean()
-    average_mpg.columns = ["Origin", "Average MPG"]
-    fig = px.bar(
-        average_mpg,
-        x="Origin",
-        y="Average MPG",
-        color="Origin",
-        text_auto=".2f",
-        title="Average MPG According to Origin"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.subheader("Cars by Number of Cylinders")
-    cylinder_counts = (
-        df["cylinders"].value_counts().sort_index()
-        .rename_axis("Cylinders").reset_index(name="Number of Cars")
-    )
-    fig = px.bar(
-        cylinder_counts,
-        x="Cylinders",
-        y="Number of Cars",
-        text="Number of Cars",
-        title="Number of Cars per Cylinder Category"
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-# ==========================================================
-# MPG PREDICTION - FOUR CLASSIFICATION ALGORITHMS
-# ==========================================================
-elif menu == "MPG Prediction":
-    st.header("MPG Prediction")
-    st.write(
-        "Enter the vehicle specifications to predict whether the car "
-        "belongs to the High MPG or Low MPG category."
-    )
-    st.info(
-        f"Classification rule: High MPG = {mpg_threshold:.2f} MPG or above. "
-        f"Low MPG = below {mpg_threshold:.2f} MPG."
-    )
-
-    selected_model_name = st.selectbox(
-        "Choose Prediction Model",
-        ["Random Forest", "Decision Tree", "Logistic Regression", "Naive Bayes"]
-    )
-
-    st.subheader("Vehicle Specifications")
     left, right = st.columns(2)
-
     with left:
-        cylinders = st.selectbox(
-            "Cylinders", sorted(df["cylinders"].unique().tolist())
+        origin_counts = (
+            view["origin"].value_counts()
+            .rename_axis("Origin").reset_index(name="Number of Cars")
         )
-        displacement = st.number_input(
-            "Displacement", min_value=0.0,
-            value=float(df["displacement"].median())
+        fig = px.pie(
+            origin_counts, names="Origin", values="Number of Cars",
+            hole=0.4, title="Distribution of Cars by Origin"
         )
-        horsepower = st.number_input(
-            "Horsepower", min_value=0.0,
-            value=float(df["horsepower"].median())
-        )
-        weight = st.number_input(
-            "Weight", min_value=0.0,
-            value=float(df["weight"].median())
-        )
+        show_chart(fig, "ov_origin")
 
     with right:
-        acceleration = st.number_input(
-            "Acceleration", min_value=0.0,
-            value=float(df["acceleration"].median())
+        category_counts = (
+            view["mpg_category"].value_counts()
+            .rename_axis("MPG Category").reset_index(name="Number of Cars")
         )
-        model_year = st.selectbox(
-            "Model Year", sorted(df["model_year"].unique().tolist())
-        )
-        selected_origin = st.selectbox(
-            "Origin", sorted(df["origin"].unique().tolist())
-        )
-
-    if st.button("Predict MPG Category", type="primary"):
-        model = get_models(cfg)[selected_model_name]
-        model.fit(X, y)
-
-        input_row = pd.DataFrame([{
-            "cylinders": cylinders,
-            "displacement": displacement,
-            "horsepower": horsepower,
-            "weight": weight,
-            "acceleration": acceleration,
-            "model_year": model_year,
-            "origin": selected_origin
-        }])
-
-        input_encoded = pd.get_dummies(
-            input_row, columns=["origin"], dtype=int
-        )
-        input_encoded = input_encoded.reindex(columns=X.columns, fill_value=0)
-
-        prediction = model.predict(input_encoded)[0]
-        high_probability = high_mpg_probability(model, input_encoded)[0] * 100
-
-        if prediction == "High MPG":
-            st.success(f"Predicted Category: {prediction}")
-        else:
-            st.warning(f"Predicted Category: {prediction}")
-
-        st.metric("Probability of High MPG", f"{high_probability:.2f}%")
-        st.write("Selected Model:", selected_model_name)
-        st.write("Selected Origin:", selected_origin)
-
-# ==========================================================
-# MODEL COMPARISON - CLASSIFICATION METRICS
-# ==========================================================
-elif menu == "Model Comparison":
-    st.header("Classification Model Comparison")
-
-    st.write(
-        "Compare Random Forest, Decision Tree, Logistic Regression and "
-        "Naive Bayes using Accuracy, Precision, Recall and F1-Score."
-    )
-
-    st.caption(
-        "The target is High MPG or Low MPG. Regression metrics such as "
-        "MAE, RMSE and R2 are not used in this classification comparison."
-    )
-
-    if nb_settings is not None and sync_with_notebook:
-        st.info(
-            "These results use the settings found in your Colab notebook "
-            "(test size, random state, model parameters and MPG threshold)."
-        )
-
-    default_pct = int(round(cfg["test_size"] * 100))
-
-    test_percentage = st.slider(
-        "Testing Data Percentage",
-        min_value=5,
-        max_value=50,
-        value=min(max(default_pct, 5), 50),
-        step=1,
-        key=f"test_pct_{default_pct}"
-    )
-
-    run_cfg = {**cfg, "test_size": test_percentage / 100}
-    run_signature = config_signature(run_cfg)
-
-    if st.button("Run Model Comparison", type="primary"):
-
-        try:
-            results_df, predictions, probabilities, y_test = run_models(run_cfg)
-
-            st.session_state["model_results"] = results_df
-            st.session_state["model_predictions"] = predictions
-            st.session_state["model_probabilities"] = probabilities
-            st.session_state["actual_values"] = y_test
-            st.session_state["model_signature"] = run_signature
-
-        except ValueError as error:
-            st.error(f"Could not run model comparison: {error}")
-
-        except Exception as error:
-            st.error(f"Model comparison error: {error}")
-
-    if (
-        "model_results" in st.session_state
-        and st.session_state.get("model_signature") != run_signature
-    ):
-        for key in (
-            "model_results",
-            "model_predictions",
-            "model_probabilities",
-            "actual_values",
-            "model_signature"
-        ):
-            st.session_state.pop(key, None)
-
-        st.info(
-            "Settings changed. Click 'Run Model Comparison' to refresh the results."
-        )
-
-    if "model_results" in st.session_state:
-
-        results_df = st.session_state["model_results"].copy()
-
-        # MODEL PERFORMANCE TABLE
-        st.subheader("Model Performance Table")
-
-        st.dataframe(
-            percent_table(results_df),
-            use_container_width=True
-        )
-
-        # MODEL PERFORMANCE CHART
-        st.subheader("Model Performance Chart")
-
-        chart_data = results_df.melt(
-            id_vars="Model",
-            value_vars=METRIC_NAMES,
-            var_name="Metric",
-            value_name="Score"
-        )
-
         fig = px.bar(
-            chart_data,
-            x="Model",
-            y="Score",
-            color="Metric",
-            barmode="group",
-            text=chart_data["Score"].map(
-                lambda score: f"{score:.2f}"
-            ),
-            title="Accuracy, Precision, Recall and F1-Score Comparison"
+            category_counts, x="MPG Category", y="Number of Cars",
+            color="MPG Category", text="Number of Cars",
+            title="High MPG and Low MPG Cars"
         )
+        show_chart(fig, "ov_category")
+        st.caption(f"High MPG means {mpg_threshold:.2f} MPG or higher.")
 
-        fig.update_yaxes(
-            range=[0, 1],
-            tickformat=".0%"
+
+def tab_explore():
+    if view.empty:
+        st.warning("No cars match the current filters. Adjust them in the sidebar.")
+        return
+
+    left, right = st.columns(2)
+    with left:
+        fig = px.histogram(
+            view, x="mpg", nbins=20, title="Distribution of Miles Per Gallon"
         )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True
+        show_chart(fig, "ex_hist")
+    with right:
+        avg = view.groupby("origin", as_index=False)["mpg"].mean()
+        avg.columns = ["Origin", "Average MPG"]
+        fig = px.bar(
+            avg, x="Origin", y="Average MPG", color="Origin",
+            text_auto=".2f", title="Average MPG According to Origin"
         )
+        show_chart(fig, "ex_avg")
 
-        # BEST MODEL
-        best = results_df.loc[
-            results_df["F1-Score"].idxmax()
-        ]
-
-        st.success(
-            f"Best F1-Score: {best['Model']} "
-            f"({best['F1-Score'] * 100:.2f}%)"
+    left, right = st.columns(2)
+    with left:
+        fig = px.scatter(
+            view, x="horsepower", y="mpg", color="origin",
+            hover_data=["car_name"] if "car_name" in view.columns else None,
+            title="Horsepower and Fuel Efficiency"
         )
-
-        # RANDOM FOREST PRECISION
-        rf_result = results_df[
-            results_df["Model"] == "Random Forest"
-        ]
-
-        if not rf_result.empty:
-            rf_precision = float(
-                rf_result["Precision"].iloc[0]
-            )
-
-            st.subheader("Random Forest Performance")
-
-            st.metric(
-                "Random Forest Precision",
-                f"{rf_precision * 100:.2f}%"
-            )
-
-            if rf_precision == 1.0:
-                st.warning(
-                    "Random Forest achieved 100% Precision. "
-                    "Check for data leakage and verify that the original "
-                    "MPG column is excluded from the prediction features."
-                )
-            else:
-                st.info(
-                    "Random Forest precision is calculated from its actual "
-                    "predictions on the test dataset."
-                )
-
-        # CONFUSION MATRIX
-        st.subheader("Confusion Matrix")
-
-        selected_cm_model = st.selectbox(
-            "Select model for Confusion Matrix",
-            results_df["Model"].tolist()
+        show_chart(fig, "ex_hp")
+    with right:
+        fig = px.scatter(
+            view, x="weight", y="mpg", color="origin",
+            title="Vehicle Weight and Fuel Efficiency"
         )
+        show_chart(fig, "ex_wt")
 
-        actual = st.session_state["actual_values"]
+    cyl = (
+        view["cylinders"].value_counts().sort_index()
+        .rename_axis("Cylinders").reset_index(name="Number of Cars")
+    )
+    cyl["Cylinders"] = cyl["Cylinders"].astype(int).astype(str)
+    fig = px.bar(
+        cyl, x="Cylinders", y="Number of Cars", text="Number of Cars",
+        title="Number of Cars per Cylinder Category"
+    )
+    show_chart(fig, "ex_cyl")
 
-        predicted = st.session_state[
-            "model_predictions"
-        ][selected_cm_model]
+    section_title("Statistical Summary")
+    st.dataframe(view[numeric_columns].describe())
 
-        cm = confusion_matrix(
-            actual,
-            predicted,
-            labels=["Low MPG", "High MPG"]
-        )
+    with st.expander("Show filtered dataset"):
+        st.dataframe(view, height=400)
 
-        cm_fig = px.imshow(
-            cm,
-            text_auto=True,
-            x=["Predicted Low MPG", "Predicted High MPG"],
-            y=["Actual Low MPG", "Actual High MPG"],
-            labels={
-                "x": "Predicted Category",
-                "y": "Actual Category",
-                "color": "Cars"
-            },
-            title=f"Confusion Matrix - {selected_cm_model}"
-        )
 
-        st.plotly_chart(
-            cm_fig,
-            use_container_width=True
-        )
-
-        # ROC CURVE
-        st.subheader("ROC Curve")
-
-        roc_fig = go.Figure()
-
-        actual_binary = (
-            actual == "High MPG"
-        ).astype(int)
-
-        for model_name in results_df["Model"]:
-
-            model_prob = st.session_state[
-                "model_probabilities"
-            ][model_name]
-
-            fpr, tpr, _ = roc_curve(
-                actual_binary,
-                model_prob
-            )
-
-            auc_value = roc_auc_score(
-                actual_binary,
-                model_prob
-            )
-
-            roc_fig.add_trace(
-                go.Scatter(
-                    x=fpr,
-                    y=tpr,
-                    mode="lines",
-                    name=f"{model_name} (AUC = {auc_value:.3f})"
-                )
-            )
-
-        roc_fig.add_trace(
-            go.Scatter(
-                x=[0, 1],
-                y=[0, 1],
-                mode="lines",
-                line=dict(dash="dash"),
-                name="Random Classifier"
-            )
-        )
-
-        roc_fig.update_layout(
-            title="ROC Curve Comparison",
-            xaxis_title="False Positive Rate",
-            yaxis_title="True Positive Rate",
-            xaxis=dict(range=[0, 1]),
-            yaxis=dict(range=[0, 1])
-        )
-
-        st.plotly_chart(
-            roc_fig,
-            use_container_width=True
-        )
-
-        # METRIC INTERPRETATION
-        st.subheader("Metric Interpretation")
-
-        st.write(
-            "- **Accuracy:** Percentage of all predictions that are correct."
-        )
-
-        st.write(
-            "- **Precision:** How many predicted High MPG cars are actually High MPG."
-        )
-
-        st.write(
-            "- **Recall:** How many actual High MPG cars are correctly identified."
-        )
-
-        st.write(
-            "- **F1-Score:** Balance between Precision and Recall."
-        )
-
-    else:
-        st.info(
-            "Click 'Run Model Comparison' to evaluate all four models."
-        )
-
-# ==========================================================
-# COLAB NOTEBOOK VIEWER
-# ==========================================================
-elif menu == "Colab Notebook":
-    st.header("Google Colab Notebook")
-
+def tab_notebook_viewer():
     if nb_cells is None:
         st.info(
             "Upload your downloaded Colab notebook (.ipynb) using the sidebar. "
             "Its text, code, tables, charts and outputs will be shown here."
         )
+        return
+
+    code_cells = [c for c in nb_cells if c["type"] == "code"]
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        metric_card("Total Cells", len(nb_cells))
+    with c2:
+        metric_card("Code Cells", len(code_cells))
+    with c3:
+        metric_card("Cells With Output", sum(1 for c in code_cells if c["outputs"]))
+
+    section_title("Settings Detected in the Notebook")
+    if nb_settings and (nb_settings.get("split") or nb_settings.get("models")):
+        st.json(nb_settings)
     else:
-        code_cells = [c for c in nb_cells if c["type"] == "code"]
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Total Cells", len(nb_cells))
-        c2.metric("Code Cells", len(code_cells))
-        c3.metric(
-            "Cells With Output",
-            sum(1 for c in code_cells if c["outputs"])
+        st.write(
+            "No train/test split or model settings were found in the "
+            "notebook code, so the app defaults are used."
         )
 
-        st.subheader("Settings Detected in the Notebook")
-        if nb_settings and (nb_settings.get("split") or nb_settings.get("models")):
-            st.json(nb_settings)
-            st.caption(
-                "These values are applied to the app when 'Use the notebook's "
-                "settings in this app' is ticked in the sidebar."
-            )
-        else:
-            st.write(
-                "No train/test split or model settings were found in the "
-                "notebook code, so the app defaults are used."
-            )
+    if not nb_metrics.empty:
+        section_title("Model Results Found in the Notebook Outputs")
+        st.dataframe(percent_table(nb_metrics))
 
-        if not nb_metrics.empty:
-            st.subheader("Model Results Found in the Notebook Outputs")
-            st.dataframe(percent_table(nb_metrics), use_container_width=True)
+    st.divider()
+    show_code = st.checkbox("Show code cells", value=True)
 
-        st.divider()
-        show_code = st.checkbox("Show code cells", value=True)
+    for cell in nb_cells:
+        if cell["type"] == "markdown":
+            st.markdown(cell["source"])
+        elif cell["type"] == "code":
+            if show_code and cell["source"].strip():
+                st.code(cell["source"], language="python")
+            render_outputs(cell["outputs"])
 
-        for idx, cell in enumerate(nb_cells, start=1):
-            if cell["type"] == "markdown":
-                st.markdown(cell["source"])
-            elif cell["type"] == "code":
-                if show_code and cell["source"].strip():
-                    st.code(cell["source"], language="python")
-                render_outputs(cell["outputs"])
 
-# ==========================================================
-# NOTEBOOK VS APP - CONSISTENCY CHECK
-# ==========================================================
-elif menu == "Notebook vs App":
-    st.header("Notebook vs App Results")
-
+def tab_notebook_vs_app():
     if nb_cells is None:
         st.info("Upload your downloaded Colab notebook (.ipynb) using the sidebar.")
-    elif nb_metrics.empty:
+        return
+    if not data_ok:
+        st.info("Upload the Auto MPG CSV as well to compare with the app.")
+        return
+    if nb_metrics.empty:
         st.warning(
             "No Accuracy, Precision, Recall and F1-Score results for the four "
             "models were found in the notebook outputs. Run the notebook in "
             "Colab, print or display the metrics table, and download it again "
             "with its outputs saved (File > Download > .ipynb)."
         )
-    else:
-        tolerance = st.number_input(
-            "Allowed difference (percentage points)",
-            min_value=0.0, max_value=10.0, value=0.5, step=0.1
+        return
+
+    tolerance = st.number_input(
+        "Allowed difference (percentage points)",
+        min_value=0.0, max_value=10.0, value=0.5, step=0.1
+    )
+
+    try:
+        app_results = run_models(X, y, cfg)[0]
+    except Exception as error:
+        st.error(f"Could not run the app models: {error}")
+        return
+
+    left, right = st.columns(2)
+    with left:
+        section_title("Notebook")
+        st.dataframe(percent_table(nb_metrics))
+    with right:
+        section_title("App")
+        st.dataframe(percent_table(app_results))
+
+    records = []
+    for _, nb_row in nb_metrics.iterrows():
+        app_row = app_results[app_results["Model"] == nb_row["Model"]]
+        if app_row.empty:
+            continue
+        app_row = app_row.iloc[0]
+        for metric in METRIC_NAMES:
+            nb_value = nb_row[metric]
+            app_value = app_row[metric]
+            if pd.isna(nb_value):
+                continue
+            diff = (app_value - nb_value) * 100
+            records.append({
+                "Model": nb_row["Model"],
+                "Metric": metric,
+                "Notebook": f"{nb_value * 100:.2f}%",
+                "App": f"{app_value * 100:.2f}%",
+                "Difference (pp)": round(diff, 2),
+                "Status": "Match" if abs(diff) <= tolerance else "Differs"
+            })
+
+    comparison = pd.DataFrame(records)
+    section_title("Metric-by-Metric Comparison")
+    st.dataframe(comparison)
+
+    if not comparison.empty:
+        if (comparison["Status"] == "Match").all():
+            st.success("The app results reflect the notebook results.")
+        else:
+            st.warning(
+                "Some values differ from the notebook. Make sure the same "
+                "CSV file is used, the 'Use the notebook's settings' box is "
+                "ticked, and the notebook used the same features, MPG "
+                "threshold, train/test split and random state."
+            )
+
+    fig = go.Figure()
+    for i, metric in enumerate(METRIC_NAMES):
+        fig.add_trace(go.Bar(
+            x=nb_metrics["Model"], y=nb_metrics[metric], name=metric,
+            marker_color=METRIC_COLORS[i]
+        ))
+    fig.update_layout(title="Notebook Metrics", barmode="group")
+    fig.update_yaxes(range=[0, 1], tickformat=".0%")
+    show_chart(fig, "nb_vs_app_chart")
+
+
+def tab_notebook():
+    sub1, sub2 = st.tabs(["Colab Notebook", "Notebook vs App"])
+    with sub1:
+        tab_notebook_viewer()
+    with sub2:
+        tab_notebook_vs_app()
+
+
+def tab_model_analytics():
+    if run_error:
+        st.error(f"Could not run the models: {run_error}")
+        return
+
+    stratified = "stratified " if run_cfg["stratify"] else ""
+    st.markdown(
+        f'<div class="note-text"><b>{selected_model_name}</b> · '
+        f'{len(df):,} cleaned records, {stratified}'
+        f'{int(round((1 - run_cfg["test_size"]) * 100))}/'
+        f'{int(round(run_cfg["test_size"] * 100))} split '
+        f'({n_train} train / {n_test} test, '
+        f'random_state={run_cfg["split_random_state"]}). '
+        f'High MPG = {mpg_threshold:.2f} MPG or above. '
+        f'Features: {", ".join(feature_columns)}.</div>',
+        unsafe_allow_html=True
+    )
+
+    row = results_df[results_df["Model"] == selected_model_name].iloc[0]
+
+    m1, m2, m3, m4 = st.columns(4)
+    with m1:
+        metric_card("Accuracy", f"{row['Accuracy']:.4f}")
+    with m2:
+        metric_card("Precision", f"{row['Precision']:.4f}")
+    with m3:
+        metric_card("Recall", f"{row['Recall']:.4f}")
+    with m4:
+        metric_card("F1-Score", f"{row['F1-Score']:.4f}")
+
+    if row["Precision"] == 1.0:
+        st.warning(
+            "Precision is 100%. Check for data leakage and verify that the "
+            "original MPG column is excluded from the prediction features."
         )
 
-        with st.spinner("Training the app models with the active settings..."):
-            try:
-                app_results, _, _, _ = run_models(cfg)
-            except ValueError as error:
-                st.error(f"Could not run the app models: {error}")
-                st.stop()
+    left, right = st.columns([5, 6])
 
-        left, right = st.columns(2)
-        with left:
-            st.subheader("Notebook")
-            st.dataframe(percent_table(nb_metrics), use_container_width=True)
-        with right:
-            st.subheader("App")
-            st.dataframe(percent_table(app_results), use_container_width=True)
+    with left:
+        section_title("Confusion Matrix (test set)")
+        cm = confusion_matrix(
+            y_test, predictions[selected_model_name],
+            labels=["Low MPG", "High MPG"]
+        )
+        st.markdown(
+            f"""
+            <table class="cm-table">
+              <tr><th></th><th>Pred Low MPG</th><th>Pred High MPG</th></tr>
+              <tr><td class="row-head">Actual Low MPG</td><td>{cm[0][0]}</td><td>{cm[0][1]}</td></tr>
+              <tr><td class="row-head">Actual High MPG</td><td>{cm[1][0]}</td><td>{cm[1][1]}</td></tr>
+            </table>
+            """,
+            unsafe_allow_html=True
+        )
 
-        records = []
-        for _, nb_row in nb_metrics.iterrows():
-            app_row = app_results[app_results["Model"] == nb_row["Model"]]
-            if app_row.empty:
-                continue
-            app_row = app_row.iloc[0]
-            for metric in METRIC_NAMES:
-                nb_value = nb_row[metric]
-                app_value = app_row[metric]
-                if pd.isna(nb_value):
-                    continue
-                diff = (app_value - nb_value) * 100
-                records.append({
-                    "Model": nb_row["Model"],
-                    "Metric": metric,
-                    "Notebook": f"{nb_value * 100:.2f}%",
-                    "App": f"{app_value * 100:.2f}%",
-                    "Difference (pp)": round(diff, 2),
-                    "Status": "Match" if abs(diff) <= tolerance else "Differs"
-                })
+    with right:
+        section_title("Model Comparison")
+        chart_data = results_df.melt(
+            id_vars="Model", value_vars=METRIC_NAMES,
+            var_name="Metric", value_name="Score"
+        )
+        fig = px.bar(
+            chart_data, x="Model", y="Score", color="Metric",
+            barmode="group",
+            color_discrete_sequence=METRIC_COLORS,
+            category_orders={"Model": MODEL_NAMES, "Metric": METRIC_NAMES}
+        )
+        fig.update_yaxes(range=[0, 1])
+        show_chart(fig, "ma_compare", height=380)
 
-        comparison = pd.DataFrame(records)
-        st.subheader("Metric-by-Metric Comparison")
-        st.dataframe(comparison, use_container_width=True)
+    left, right = st.columns([5, 6])
 
-        if not comparison.empty:
-            if (comparison["Status"] == "Match").all():
-                st.success("The app results reflect the notebook results.")
+    with left:
+        section_title("Classification Report (test set)")
+        report = classification_report(
+            y_test, predictions[selected_model_name],
+            output_dict=True, zero_division=0
+        )
+        report_df = pd.DataFrame(report).transpose().round(4)
+        st.dataframe(report_df)
+
+    with right:
+        section_title("Model Performance Comparison")
+        st.dataframe(percent_table(results_df))
+        best = results_df.loc[results_df["F1-Score"].idxmax()]
+        st.success(
+            f"Best F1-Score: {best['Model']} ({best['F1-Score'] * 100:.2f}%)"
+        )
+
+    section_title("ROC Curve")
+    actual_binary = (y_test == "High MPG").astype(int)
+    roc_fig = go.Figure()
+    for i, model_name in enumerate(results_df["Model"]):
+        prob = probabilities[model_name]
+        try:
+            fpr, tpr, _ = roc_curve(actual_binary, prob)
+            auc_value = roc_auc_score(actual_binary, prob)
+        except Exception:
+            continue
+        roc_fig.add_trace(go.Scatter(
+            x=fpr, y=tpr, mode="lines",
+            name=f"{model_name} (AUC = {auc_value:.3f})",
+            line=dict(color=METRIC_COLORS[i % len(METRIC_COLORS)])
+        ))
+    roc_fig.add_trace(go.Scatter(
+        x=[0, 1], y=[0, 1], mode="lines",
+        line=dict(dash="dash", color="#94a3b8"), name="Random Classifier"
+    ))
+    roc_fig.update_layout(
+        title="ROC Curve Comparison",
+        xaxis_title="False Positive Rate",
+        yaxis_title="True Positive Rate",
+        xaxis=dict(range=[0, 1]), yaxis=dict(range=[0, 1])
+    )
+    show_chart(roc_fig, "ma_roc")
+
+    section_title("Metric Interpretation")
+    st.write("- **Accuracy:** Percentage of all predictions that are correct.")
+    st.write("- **Precision:** How many predicted High MPG cars are actually High MPG.")
+    st.write("- **Recall:** How many actual High MPG cars are correctly identified.")
+    st.write("- **F1-Score:** Balance between Precision and Recall.")
+
+
+def tab_estimator():
+    st.write(
+        "Enter the vehicle specifications to predict whether the car "
+        "belongs to the High MPG or Low MPG category."
+    )
+    st.info(
+        f"Classification rule: High MPG = {mpg_threshold:.2f} MPG or above. "
+        f"Low MPG = below {mpg_threshold:.2f} MPG. "
+        f"Model used: {selected_model_name} (change it in the sidebar)."
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+        cylinders = st.selectbox(
+            "Cylinders", sorted(int(c) for c in df["cylinders"].unique()),
+            key="est_cyl"
+        )
+        displacement = st.number_input(
+            "Displacement", min_value=0.0,
+            value=float(df["displacement"].median()), key="est_disp"
+        )
+        horsepower = st.number_input(
+            "Horsepower", min_value=0.0,
+            value=float(df["horsepower"].median()), key="est_hp"
+        )
+        weight = st.number_input(
+            "Weight", min_value=0.0,
+            value=float(df["weight"].median()), key="est_wt"
+        )
+
+    with right:
+        acceleration = st.number_input(
+            "Acceleration", min_value=0.0,
+            value=float(df["acceleration"].median()), key="est_acc"
+        )
+        model_year = st.selectbox(
+            "Model Year", sorted(int(v) for v in df["model_year"].unique()),
+            key="est_year"
+        )
+        selected_origin = st.selectbox(
+            "Origin", sorted(df["origin"].unique().tolist()), key="est_origin"
+        )
+
+    if st.button("Predict MPG Category", type="primary", key="est_btn"):
+        try:
+            model = get_models(cfg)[selected_model_name]
+            model.fit(X, y)
+
+            input_row = pd.DataFrame([{
+                "cylinders": cylinders,
+                "displacement": displacement,
+                "horsepower": horsepower,
+                "weight": weight,
+                "acceleration": acceleration,
+                "model_year": model_year,
+                "origin": selected_origin
+            }])
+
+            input_encoded = pd.get_dummies(
+                input_row, columns=["origin"], dtype=int
+            )
+            input_encoded = input_encoded.reindex(columns=X.columns, fill_value=0)
+
+            prediction = model.predict(input_encoded)[0]
+            high_probability = high_mpg_probability(model, input_encoded)[0] * 100
+
+            if prediction == "High MPG":
+                st.success(f"Predicted Category: {prediction}")
             else:
-                st.warning(
-                    "Some values differ from the notebook. Make sure the same "
-                    "CSV file is used, the 'Use the notebook's settings' box is "
-                    "ticked, and the notebook used the same features, MPG "
-                    "threshold, train/test split and random state."
-                )
+                st.warning(f"Predicted Category: {prediction}")
 
-        fig = go.Figure()
-        for metric in METRIC_NAMES:
-            fig.add_trace(go.Bar(
-                x=nb_metrics["Model"], y=nb_metrics[metric],
-                name=f"Notebook {metric}", legendgroup="nb", offsetgroup=f"nb{metric}"
-            ))
-        fig.update_layout(title="Notebook Metrics", barmode="group")
-        fig.update_yaxes(range=[0, 1], tickformat=".0%")
-        st.plotly_chart(fig, use_container_width=True)
+            metric_card("Probability of High MPG", f"{high_probability:.2f}%")
+            st.write("Selected Model:", selected_model_name)
+            st.write("Selected Origin:", selected_origin)
+        except Exception as error:
+            st.error(f"Prediction error: {error}")
+
+
+def tab_data_quality():
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        metric_card("Raw Rows", f"{raw_rows:,}")
+    with c2:
+        metric_card("Cleaned Rows", f"{len(df):,}")
+    with c3:
+        metric_card("Rows Removed", f"{raw_rows - len(df):,}")
+    with c4:
+        metric_card("Duplicate Rows", f"{int(df.duplicated().sum()):,}")
+
+    left, right = st.columns(2)
+    with left:
+        section_title("Missing Values After Cleaning")
+        missing = (
+            df.isnull().sum().rename_axis("Column")
+            .reset_index(name="Missing Values")
+        )
+        st.dataframe(missing)
+    with right:
+        section_title("Column Types")
+        types = df.dtypes.astype(str).rename_axis("Column").reset_index(name="Type")
+        st.dataframe(types)
+
+    section_title("Origin Information")
+    st.dataframe(
+        df["origin"].value_counts()
+        .rename_axis("Origin").reset_index(name="Number of Cars")
+    )
+
+    with st.expander("Show full cleaned dataset"):
+        st.dataframe(df, height=400)
+
+
+# ==========================================================
+# MAIN LAYOUT: TOP TABS
+# ==========================================================
+if not data_ok:
+    if data_error:
+        st.error(data_error)
+    elif df is None:
+        st.info(
+            "Upload the Auto MPG CSV in the sidebar to use the dashboard. "
+            "If you only want to view your Colab notebook, open the "
+            "'Notebook Results' tab."
+        )
+
+    (tab_nb_only,) = st.tabs(["Notebook Results"])
+    with tab_nb_only:
+        tab_notebook_viewer()
+else:
+    (t_overview, t_explore, t_notebook,
+     t_models, t_estimator, t_quality) = st.tabs([
+        "Overview", "Explore", "Notebook Results",
+        "Model Analytics", "MPG Estimator", "Data Quality"
+    ])
+
+    with t_overview:
+        tab_overview()
+    with t_explore:
+        tab_explore()
+    with t_notebook:
+        tab_notebook()
+    with t_models:
+        tab_model_analytics()
+    with t_estimator:
+        tab_estimator()
+    with t_quality:
+        tab_data_quality()
